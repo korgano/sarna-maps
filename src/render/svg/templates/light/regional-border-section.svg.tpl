@@ -1,1 +1,1 @@
-<path fill-rule="evenodd" d="{{D}}" class="{{CSS_CLASS}}" {{META}} />
+<path fill="none" fill-rule="evenodd" d="{{D}}" class="{{CSS_CLASS}}" transform="{{TRANSFORM}}" data-border-level="{{BORDERLEVEL}}" stroke="{{STROKE}}" stroke-width="{{STROKEWIDTH}}" style="{{STROKE_STYLE}}" />

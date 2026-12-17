@@ -69,4 +69,18 @@ describe('extractBorderStateAffiliation', () => {
     expect(extractBorderStateAffiliation('LC,Protectorate of Donegal,major capital,Alarion Province', undefined, undefined, 3, true))
       .to.equal('LC,Protectorate of Donegal,Alarion Province');
   });
+
+  it('should remove every capital qualifier for comma and pipe hierarchies', () => {
+    expect(extractBorderStateAffiliation('LC|Protectorate of Donegal|Alarion Province|Region Capital', undefined, undefined, 3, true))
+      .to.equal('LC,Protectorate of Donegal,Alarion Province');
+    expect(extractBorderStateAffiliation('FS|Crucis March|Minette Operational Area|District Capital', undefined, undefined, 3, true))
+      .to.equal('FS,Crucis March,Minette Operational Area');
+    expect(extractBorderStateAffiliation('OA|National Capital', undefined, undefined, 2, true))
+      .to.equal('OA');
+    expect(extractBorderStateAffiliation('national capital,DC,Marik', undefined, undefined, 2, true))
+      .to.equal('DC,Marik');
+    // Parenthetical separators in disputed affiliations must not be split.
+    expect(extractBorderStateAffiliation('D(LC,DC)|District Capital', undefined, undefined, 2, true))
+      .to.equal('D-LC-DC');
+  });
 });

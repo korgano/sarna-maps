@@ -15,6 +15,7 @@ export const GeneratorConfigMapLayerBase = t.iface([], {
       "display": t.opt(t.union(t.lit('factions'), t.lit('regions'), t.lit('none'))),
       "curveBorderEdges": t.opt("boolean"),
       "borderLabels": t.opt("boolean"),
+      "borderStyle": t.opt(t.union(t.lit('solid'), t.lit('double'), t.lit('dashed'), t.lit('dotted'))),
     }))),
     "connectionLines": t.opt(t.iface([], {
       "minimumDistance": t.opt("number"),

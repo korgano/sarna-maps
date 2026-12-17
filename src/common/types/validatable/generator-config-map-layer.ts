@@ -37,6 +37,13 @@ export interface GeneratorConfigMapLayerBase {
        * For more detailed border labeling algorithm settings see config/global/border-labels.config.yaml
        */
       borderLabels?: boolean;
+      /**
+       * Border path style: 'solid' | 'double' | 'dashed' | 'dotted'.
+       * When omitted, defaults per ParsedYearCell hierarchy level:
+       * level 0/4+ = solid, level 1 (district) = double, level 2 (region) = dashed,
+       * level 3 (zone) = dotted.
+       */
+      borderStyle?: 'solid' | 'double' | 'dashed' | 'dotted';
     }[];
     /**
      * Draw connection lines (jump lines)

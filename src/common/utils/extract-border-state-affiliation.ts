@@ -1,4 +1,42 @@
+import { CAPITAL_LEVELS } from '../capital-levels';
+
 const BORDER_STATE_REGEX = /^([A-Za-z0-9\-]+)\s*(\(([^)]+)\))?/i;
+
+/**
+ * Removes capital qualifier tokens (e.g. "Region Capital", "District Capital",
+ * "National Capital") from an affiliation hierarchy while keeping the
+ * separators between the remaining tokens. Both `,` (v1) and `|` (v3) are
+ * supported, and separators inside parentheses (disputed `D(LC,DC)`) are not
+ * treated as token boundaries.
+ */
+function stripCapitalQualifiers(affiliation: string): string {
+  const tokens: Array<string> = [];
+  const separators: Array<string> = [];
+  let depth = 0;
+  let current = '';
+  for (const char of affiliation) {
+    if (char === '(') depth++;
+    else if (char === ')' && depth > 0) depth--;
+    if (depth === 0 && (char === ',' || char === '|')) {
+      tokens.push(current);
+      separators.push(char);
+      current = '';
+    } else {
+      current += char;
+    }
+  }
+  tokens.push(current);
+
+  const kept: Array<{ token: string; separator: string }> = [];
+  tokens.forEach((token, index) => {
+    if (CAPITAL_LEVELS[token.trim().toLowerCase()]) return;
+    kept.push({ token: token.trim(), separator: index > 0 ? separators[index - 1] : '' });
+  });
+
+  return kept
+    .map((entry, index) => (index === 0 ? entry.token : entry.separator + entry.token))
+    .join('');
+}
 
 /**
  * From a potentially lengthy, multi-part affiliation string, this function extracts only the main
@@ -19,7 +57,7 @@ export function extractBorderStateAffiliation(
   removeCapitalTokens = false,
 ) {
   if (removeCapitalTokens) {
-    fullAffiliation = fullAffiliation.replace(/,(faction|minor|major)\s+capital/ig, '');
+    fullAffiliation = stripCapitalQualifiers(fullAffiliation);
   }
 
   // always evaluate the first level
@@ -46,8 +84,11 @@ export function extractBorderStateAffiliation(
     result.push(stateAff);
   }
 
-  // get additional levels, if requested
-  const allAffiliations = fullAffiliation.replace(BORDER_STATE_REGEX, '').split(',');
+  // get additional levels, if requested.
+  // v3 CSV era cells use '|' as the hierarchy separator (e.g. 'LC|Tamar Pact|Tamar Domains'),
+  // while legacy XLSX cells use ',' (e.g. 'LC,Protectorate of Donegal,District of Donegal').
+  // Accept both so multi-level borders (district/region/zone) work regardless of source format.
+  const allAffiliations = fullAffiliation.replace(BORDER_STATE_REGEX, '').split(/[|,]/);
   for (let currentLevel = 1; currentLevel < levels; currentLevel++) {
     if (allAffiliations.length > currentLevel) {
       result.push(allAffiliations[currentLevel]);

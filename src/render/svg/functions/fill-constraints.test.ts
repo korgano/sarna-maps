@@ -73,7 +73,7 @@ function regionFor(owner: string, allLoops: Record<string, Array<BorderEdgeLoop>
 /** Parses `M x,y L x,y ...` stroke paths back into map-space point chains. */
 function strokePointChains(markup: string): Array<Array<{ x: number; y: number }>> {
   const chains: Array<Array<{ x: number; y: number }>> = [];
-  const re = /d="([^"]+)" style="fill: none"/g;
+  const re = /d="([^"]+)"[^>]*style="fill: none"/g;
   let match: RegExpExecArray | null;
   while ((match = re.exec(markup)) !== null) {
     const coords = [...match[1].matchAll(/(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/g)];

@@ -67,12 +67,36 @@ mapLayers: # the different layers showing maps
         - display: factions # first-level (faction) borders
           curveBorderEdges: true
           borderLabels: true # display border labels
+          borderStyle: solid # solid (default) or double
         - display: regions # second-level (state/province) borders
           curveBorderEdges: true
+          borderStyle: double # double emulates CSS `border-style: double`
         - display: regions # third-level (state/province) borders
           curveBorderEdges: true
 ```
 These settings control what is displayed on the map. Set values to `false` to disable.
+
+### Double borders
+`borderStyle: double` draws two parallel lines with a transparent gap,
+emulating CSS `border-style: double`. A raw `border-style: double`
+declaration is invalid on SVG paths and is ignored by renderers, so the
+generator emits a 1.5px border-color stroke split by a knockout mask — the
+territory fill beneath shows through the gap. Widths scale with the level
+(1px solid becomes 1.5px outer with a 0.5px gap). Setting an explicit opaque
+`doubleGapColor: '#rrggbb'` paints a stripe between the lines instead.
+Disputed fills keep their pattern fill and ignore `double` (their stroke is
+transparent).
+
+### Shared borders (prototype)
+`borderStyle: shared` draws each faction boundary once as a single neutral
+line (`sharedBorderColor`, default `#3a3a3a` on light / `#c9c9c9` on dark)
+with fills meeting exactly underneath — zero overlap and zero gap by
+construction, since both neighbors reference identical coordinates. Only
+meaningful with `display: factions` (region lines are already shared single
+strokes; `shared` behaves as `solid` there). Implemented by the true
+shared-edge prototype in `src/prototype/`; compare
+`config/prototype-dragonfall-shared.config.yaml` against
+`config/prototype-dragonfall-double.config.yaml` before adopting.
 
 **NOTE:** By default, the following settings are used for map generation:
 ```

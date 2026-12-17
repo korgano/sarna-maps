@@ -84,8 +84,15 @@ export function parseSingleSystem(id: string, row: SystemRow, eras: Array<Era>):
     eraAffiliations.push(affiliation);
 
     // --- Capital detection ---
-    const lastToken = affiliation.split(/[,|]/).pop()?.trim().toLowerCase() ?? '';
-    eraCapitalLevels.push(CAPITAL_LEVELS[lastToken] ?? 0);
+    // Check if ANY token in the affiliation is a capital descriptor.
+    // Capital tokens can appear anywhere in the affiliation (e.g. "DC, national capital"
+    // or "national capital, DC, Marik"); using only the last token was unreliable.
+    const tokens = affiliation.split(/[,|]/);
+    const capitalToken = tokens.find((t) => CAPITAL_LEVELS[t.trim().toLowerCase()] ?? undefined);
+    const capitalLevel = capitalToken
+      ? CAPITAL_LEVELS[capitalToken.trim().toLowerCase()]
+      : 0;
+    eraCapitalLevels.push(capitalLevel);
 
     traceFaction(
       FILE_NAME,

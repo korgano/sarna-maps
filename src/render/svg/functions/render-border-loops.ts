@@ -89,6 +89,55 @@ import { sanitizeFactionToken } from './sanitize-faction-token';
  * separated loops, so geometry cannot drift between fill and stroke.
  */
 
+/**
+ * Resolve the border path style for a border config entry.
+ *
+ * Priority: explicit `borderStyle` from config > ParsedYearCell hierarchy default
+ * based on level:
+ *   level 0 = nation / faction      -> solid
+ *   level 1 = district              -> double (two offset strokes)
+ *   level 2 = region                -> dashed
+ *   level 3 = zone                  -> dotted
+ *   level 4+ = capital qualifier    -> solid (default)
+ *
+ * Mirrors `ParsedYearCell` (nation/district/region/zone/capital) so CSS and
+ * markup can target borders by their hierarchy level.
+ *
+ * @returns { dasharray, double } where double means render two offset strokes.
+ */
+export function borderStyleForConfig(
+  borderStyle: 'solid' | 'double' | 'dashed' | 'dotted' | undefined,
+  level: number,
+): { dasharray: string; double: boolean } {
+  // Explicit config value wins.
+  if (borderStyle) {
+    switch (borderStyle) {
+      case 'double':
+        return { dasharray: 'none', double: true };
+      case 'dashed':
+        return { dasharray: '8, 2', double: false };
+      case 'dotted':
+        return { dasharray: '2, 1', double: false };
+      case 'solid':
+        return { dasharray: 'none', double: false };
+    }
+  }
+  // Fall back to ParsedYearCell hierarchy default by level.
+  switch (level) {
+    case 1:
+      // District borders render as two offset parallel strokes (double line).
+      return { dasharray: 'none', double: true };
+    case 2:
+      return { dasharray: '8, 2', double: false }; // region: dashed
+    case 3:
+      // PDZ / combat region qualifier: short, closely spaced dashes so the
+      // line reads as dots rather than sparse dashes.
+      return { dasharray: '2, 1', double: false };
+    default:
+      return { dasharray: 'none', double: false }; // faction / capital: solid
+  }
+}
+
 export function renderBorderLoops(
   borderLoops: Record<string, Array<BorderEdgeLoop>>,
   fillLoops: Record<string, Array<BorderEdgeLoop>>,
@@ -99,12 +148,15 @@ export function renderBorderLoops(
   prefix = '',
   systemsByFaction: Record<string, Array<System>> = {},
   clipPathIds: Record<string, string> = {},
+  level = 0,
+  borderStyle?: 'solid' | 'double' | 'dashed' | 'dotted',
 ) {
   const templatePath = path.join(__dirname, '../templates/', theme);
   const defTemplate = new TextTemplate('disputed-faction-fill-def.svg.tpl', templatePath);
   const cssTemplate = new TextTemplate('border-faction.css.tpl', templatePath);
   const layerTemplate = new TextTemplate('element-group.svg.tpl', templatePath);
   const edgeTemplate = new TextTemplate('border-path.svg.tpl', templatePath);
+  const borderStyleResolved = borderStyleForConfig(borderStyle, level);
 
   let markup = '';
   let css = '';
@@ -263,6 +315,8 @@ export function renderBorderLoops(
           strokeColor: 'transparent',
           strokeWidth: '0',
           fill: `url(#${defPrefix}border-fill-${safeKey})`,
+          fillOpacity: theme === 'dark' ? '0.45' : '0.25',
+          strokeDasharray: borderStyleResolved.dasharray,
         });
 
       } else {
@@ -279,6 +333,8 @@ export function renderBorderLoops(
           strokeColor: 'transparent',
           strokeWidth: '0',
           fill: `url(#${defPrefix}border-fill-D)`,
+          fillOpacity: theme === 'dark' ? '0.45' : '0.25',
+          strokeDasharray: borderStyleResolved.dasharray,
         });
       }
 
@@ -289,6 +345,7 @@ export function renderBorderLoops(
         strokeColor: sanitizeCssColor(style.color || '#000'),
         strokeWidth: '1px',
         fill: sanitizeCssColor(style.color || '#000'),
+        strokeDasharray: borderStyleResolved.dasharray,
       });
     }
 
@@ -404,7 +461,8 @@ export function renderBorderLoops(
           stroke: 'none',
           strokeWidth: '1px',
           fill: sanitizeCssColor(style.color || '#000'),
-          fillOpacity,
+          fillOpacity: theme === 'dark' ? '0.45' : '0.25',
+          strokeDasharray: borderStyleResolved.dasharray,
           style: isDisputed ? '' : 'stroke: none',
           meta: '',
         });
@@ -413,16 +471,43 @@ export function renderBorderLoops(
 
     if (strokePaths.length > 0) {
       // Border strokes: globally deduped per physical segment — never filled.
+      // When borderStyle is 'double', render three strokes: outer thick line,
+      // middle cutout (background color), inner thin line. This creates two
+      // parallel color lines with a visible gap between them (true double
+      // border), rather than two overlapping strokes that merge into a blob.
+      // NOTE: cutout paths use inline style="stroke: ..." (specificity 1,0,0)
+      // because CSS class selectors (.border-section.FWL { stroke: ... })
+      // would override inline stroke attributes (specificity 0,0,1).
+      const cutoutColor = theme === 'dark' ? '#1a1a1a' : '#ffffff';
+      const factionColor = sanitizeCssColor(style.color || '#000');
       for (const pathD of strokePaths) {
+        // Outer stroke: CSS class sets color, inline style sets width
         factionMarkup += edgeTemplate.replace({
           d: pathD,
-          stroke: sanitizeCssColor(style.color || '#000'),
-          strokeWidth: '1px',
           fill: 'none',
-          fillOpacity,
           style: 'fill: none',
+          stroke: factionColor,
+          strokeWidth: '2px',
+          transform: '',
           meta: '',
         });
+        if (borderStyleResolved.double) {
+          // Middle cutout: construct path directly (bypass template) so inline
+          // style attribute is not overridden by CSS class selectors.
+          // Inline style (specificity 1,0,0) beats CSS class selectors
+          // (.faction-border-FWL path { stroke: ... }, specificity 0,1,0).
+          factionMarkup += `<path fill-rule="evenodd" d="${pathD}" fill="none" style="fill: none; stroke: ${cutoutColor}; stroke-width: 1px;" />`;
+          // Inner thin line: CSS class sets color, presentation attribute sets width
+          factionMarkup += edgeTemplate.replace({
+            d: pathD,
+            fill: 'none',
+            style: 'fill: none',
+            stroke: factionColor,
+            strokeWidth: '0.5px',
+            transform: '',
+            meta: '',
+          });
+        }
       }
     }
 
@@ -435,8 +520,10 @@ export function renderBorderLoops(
       // data-borderid exposes the parse-systems-v3-csv borderID on the rendered
       // faction group so borders can be styled or queried by a stable identifier
       // (e.g. CSS [data-borderid="DC"], JS document.querySelector('[data-borderid="CFG"]')).
+      // data-border-level records the ParsedYearCell hierarchy level (0=faction,
+      // 1=district, 2=region, 3=zone) so borders can be styled by their level.
       // factionKey is the upper-cased borderID for level-0 (faction) borders.
-      const borderIdAttr = ` data-borderid="${factionKey}"`;
+      const borderIdAttr = ` data-borderid="${factionKey}" data-border-level="${level}"`;
       markup += layerTemplate.replace({
         name: factionKey,
         css_class: 'faction-border-' + safeKey,

@@ -1,7 +1,7 @@
 import { dotProduct, normalizeVector, Point2d, generateBezierControlPoints } from '../../../common';
 import { BorderEdgeLoop, VoronoiBorderEdge } from '../types';
 
-const DEFAULT_TENSION = 0.3;
+const DEFAULT_TENSION = 0.5;
 const DEFAULT_MIN_DOT = 0.75;
 
 /**

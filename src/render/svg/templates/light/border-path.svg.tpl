@@ -1,1 +1,1 @@
-<path fill-rule="evenodd" d="{{D}}" stroke="{{STROKE}}" stroke-width="{{STROKEWIDTH}}" fill="{{FILL}}" fill-opacity="{{FILLOPACITY}}" style="{{STYLE}}" {{META}} />
+<path fill-rule="evenodd" d="{{D}}" stroke="{{STROKE}}" stroke-width="{{STROKEWIDTH}}" fill="{{FILL}}" fill-opacity="{{FILLOPACITY}}" style="{{STYLE}}" transform="{{TRANSFORM}}" {{META}} />

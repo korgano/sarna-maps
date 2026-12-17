@@ -79,14 +79,6 @@ export function renderSystems(
         name: eraName,
         css_class: sanitizeFactionToken(displayedFaction) + (systemIsHidden ? ' hidden' : ''),
       });
-      if (eraCapitalLevel > 0) {
-        markup += capitalDecorationTemplate.replace({
-          x: system.x.toFixed(3),
-          y: (-system.y).toFixed(3),
-          radius: systemRadius * 0.15,
-          name: eraName,
-        });
-      }
     } else {
       markup += clusterTemplate.replace({
         x: system.x.toFixed(3),

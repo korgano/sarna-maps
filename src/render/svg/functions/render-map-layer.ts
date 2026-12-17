@@ -256,11 +256,15 @@ export function renderMapLayer(
         layerCssClass,
         systemsByFaction,
         clipPathIds,
+        levelIndex,
+        bordersConfig.borderStyle,
       );
       factionDefs += defs + '\n';
       factionCss += css + '\n';
       factionMarkup += markup + '\n';
     } else if (bordersConfig.display === 'regions') {
+      // Capital qualifiers (level 4+) are markers, not borders — skip them.
+      if (levelIndex >= 4) return;
       const { css, markup } = renderRegionalBorders(
         // affiliationLevelSections[levelIndex].borderSections,
         levelIndex,
@@ -268,6 +272,7 @@ export function renderMapLayer(
         factionRegistry,
         theme,
         bordersConfig.curveBorderEdges,
+        bordersConfig.borderStyle,
       );
       factionCss += css + '\n';
       factionMarkup += markup + '\n';

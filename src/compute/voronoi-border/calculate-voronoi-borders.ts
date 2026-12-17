@@ -117,7 +117,15 @@ export async function calculateVoronoiBorders(
   // exceed the 1px border stroke at zoom ~1, or parallels blur into a
   // "doubled" band — hence 1.0, not 0.5. (No config surface by design.)
   borderSeparation = 1.0,
-  controlPointTension = 0.35,
+  // Bezier control-point tension. Higher = rounder corners, but it distorts
+  // borders away from the straight Voronoi edge, so geometry accuracy takes
+  // priority over rounding. 0.5 is the largest value verified to keep zero
+  // faction-territory overlaps on the innersphere-Dragonfall-v3-CSV era-17
+  // diagnostic (0.3–1.0 all pass); values above ~0.5 begin to visibly round
+  // corners at the cost of border-line fidelity. Wired through to
+  // buildCanonicalEdgeControls so every faction clone of a shared edge gets
+  // the identical (symmetric) handle — see rules/compute/voronoi-border.md.
+  controlPointTension = 0.5,
   cellMode: VoronoiCellMode = VoronoiCellMode.Circumcenters,
 ): Promise<VoronoiResult> {
   const Delaunator = (await dynamicImport('delaunator')).default;
@@ -219,7 +227,63 @@ export async function calculateVoronoiBorders(
 
     const borderSectionsForLoops = deepCopy(hierarchyLevel.borderSections);
 
-    // Match sections to parent loop
+    // create edge loops for each entity in this hierarchy level
+    hierarchyLevel.borderLoops = generateBorderLoops(borderSectionsForLoops, voronoiResult.delaunayVertices);
+
+    // Weld junctions BEFORE control points so curves derive from continuous
+    // geometry (see weldLoopJoints).
+    weldLoopJoints(hierarchyLevel.borderLoops);
+
+    // Build an edge map from the loops for control point generation.
+    const loopEdgeMap: Record<string, VoronoiBorderEdge> = {};
+    for (const affiliation of Object.keys(hierarchyLevel.borderLoops)) {
+      const loops = hierarchyLevel.borderLoops[affiliation];
+      for (let i = 0; i < loops.length; i++) {
+        const loop = loops[i];
+        for (let j = 0; j < loop.edges.length; j++) {
+          const edge = loop.edges[j];
+          if (!loopEdgeMap[edge.id]) { loopEdgeMap[edge.id] = edge }
+        }
+      }
+    }
+
+    // Generate canonical, edge-centric control points once per shared edge, then
+    // write the identical values onto every faction's clone. Both sides of a
+    // shared border therefore paint one identical bezier curve — no lensing at
+    // three-way junctions. Interior chains compute exactly what they computed
+    // before; junction handles become symmetric by construction.
+    const canonicalControls = buildCanonicalEdgeControls(loopEdgeMap, controlPointTension);
+    applyCanonicalEdgeControls(hierarchyLevel.borderLoops, canonicalControls, loopEdgeMap);
+
+    // Gapless territory snapshot for FILLS, taken BEFORE separation: adjacent
+    // fills meet at shared centerlines with no background slivers. Strokes
+    // keep the separated (pulled) geometry so shared borders read as two
+    // parallel faction-colored lines instead of one coincident overdraw.
+    hierarchyLevel.fillLoops = deepCopy(hierarchyLevel.borderLoops);
+
+    const separationTension = borderSeparation * 0.5;
+
+    // Pull each faction's copy toward its own systems (stroke geometry only).
+    // Pull direction is ownership-aware (geometric system vote, not the forced
+    // innerAffiliation), so pocket rings retreat from foreign interiors
+    // instead of converging onto the pocket owner's line.
+    separateBorderLoops(hierarchyLevel.borderLoops, voronoiResult.delaunayVertices, separationTension);
+
+    Object.keys(hierarchyLevel.borderLoops).forEach((affiliation) => {
+      // we do not need additional higher-level loops, those can be filtered out
+      if (affiliation.split(',').length < hierarchyLevelIndex + 1) {
+        delete hierarchyLevel.borderLoops![affiliation];
+        delete hierarchyLevel.fillLoops![affiliation];
+        return;
+      }
+      hierarchyLevel.borderLoops![affiliation].forEach((loop) => {
+        calculateSectionLength(loop);
+        (loop as BorderEdgeLoop).isInnerLoop = loop.innerAffiliation !== affiliation;
+      });
+    });
+
+    // Match sections to parent loop using the NOW-separated border loops,
+    // so regional borders align with separated faction borders (Issue 2).
     if (hierarchyLevelIndex === 0) {
       hierarchyLevel.internalBorderSections = [];
     } else {
@@ -256,61 +320,6 @@ export async function calculateVoronoiBorders(
         ),
       );
     }
-
-    // create edge loops for each entity in this hierarchy level
-    hierarchyLevel.borderLoops = generateBorderLoops(borderSectionsForLoops, voronoiResult.delaunayVertices);
-
-    // Weld junctions BEFORE control points so curves derive from continuous
-    // geometry (see weldLoopJoints).
-    weldLoopJoints(hierarchyLevel.borderLoops);
-
-    // Build an edge map from the loops for control point generation.
-    const loopEdgeMap: Record<string, VoronoiBorderEdge> = {};
-    for (const affiliation of Object.keys(hierarchyLevel.borderLoops)) {
-      const loops = hierarchyLevel.borderLoops[affiliation];
-      for (let i = 0; i < loops.length; i++) {
-        const loop = loops[i];
-        for (let j = 0; j < loop.edges.length; j++) {
-          const edge = loop.edges[j];
-          if (!loopEdgeMap[edge.id]) { loopEdgeMap[edge.id] = edge }
-        }
-      }
-    }
-
-    // Generate canonical, edge-centric control points once per shared edge, then
-    // write the identical values onto every faction's clone. Both sides of a
-    // shared border therefore paint one identical bezier curve — no lensing at
-    // three-way junctions. Interior chains compute exactly what they computed
-    // before; junction handles become symmetric by construction.
-    const canonicalControls = buildCanonicalEdgeControls(loopEdgeMap);
-    applyCanonicalEdgeControls(hierarchyLevel.borderLoops, canonicalControls, loopEdgeMap);
-
-    // Gapless territory snapshot for FILLS, taken BEFORE separation: adjacent
-    // fills meet at shared centerlines with no background slivers. Strokes
-    // keep the separated (pulled) geometry so shared borders read as two
-    // parallel faction-colored lines instead of one coincident overdraw.
-    hierarchyLevel.fillLoops = deepCopy(hierarchyLevel.borderLoops);
-
-    const separationTension = borderSeparation * 0.5;
-
-    // Pull each faction's copy toward its own systems (stroke geometry only).
-    // Pull direction is ownership-aware (geometric system vote, not the forced
-    // innerAffiliation), so pocket rings retreat from foreign interiors
-    // instead of converging onto the pocket owner's line.
-    separateBorderLoops(hierarchyLevel.borderLoops, voronoiResult.delaunayVertices, separationTension);
-
-    Object.keys(hierarchyLevel.borderLoops).forEach((affiliation) => {
-      // we do not need additional higher-level loops, those can be filtered out
-      if (affiliation.split(',').length < hierarchyLevelIndex + 1) {
-        delete hierarchyLevel.borderLoops![affiliation];
-        delete hierarchyLevel.fillLoops![affiliation];
-        return;
-      }
-      hierarchyLevel.borderLoops![affiliation].forEach((loop) => {
-        calculateSectionLength(loop);
-        (loop as BorderEdgeLoop).isInnerLoop = loop.innerAffiliation !== affiliation;
-      });
-    });
   });
 
   const topLevel = voronoiResult.affiliationLevelSections[0];

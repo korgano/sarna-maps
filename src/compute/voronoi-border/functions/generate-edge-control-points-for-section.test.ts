@@ -1,5 +1,5 @@
 import { expect, describe, it } from 'vitest';
-import { Point2d } from '../../../../common';
+import { Point2d, generateBezierControlPoints } from '../../../common';
 import { VoronoiBorderEdge } from '../types';
 import {
   buildCanonicalEdgeControls,
@@ -7,6 +7,8 @@ import {
   CanonicalEdgeControls,
 } from './generate-edge-control-points-for-section';
 import { BorderEdgeLoop } from '../../../compute';
+
+const TENSION = 0.5;
 
 function node(id: string, x: number, y: number): VoronoiBorderEdge['node1'] {
   return { id, x, y, vertex1Idx: 0, vertex2Idx: 0, vertex3Idx: 0, neighborNodeIndices: [], borderAffiliations: {} };
@@ -41,6 +43,13 @@ function loopFor(owner: string, edges: Array<VoronoiBorderEdge>): BorderEdgeLoop
   } as unknown as BorderEdgeLoop;
 }
 
+/** Expected handle at the pivot node of a straight triple (p1,p2,p3). */
+function expectedHandle(p1: Point2d, p2: Point2d, p3: Point2d): { arrive: Point2d; leave: Point2d } {
+  const { c1, c2 } = generateBezierControlPoints(p1, p2, p3, TENSION);
+  // c1 is the handle arriving at p2 from p1; c2 leaves p2 toward p3.
+  return { arrive: c1, leave: c2 };
+}
+
 describe('generate-edge-control-points (edge-centric canonical handles)', () => {
   it('two reversed clones of the same edge with different loop contexts get identical handles', () => {
     // Shared edge "1"(0,0) -> "2"(10,0). At node "2" two faction loops diverge
@@ -66,14 +75,14 @@ describe('generate-edge-control-points (edge-centric canonical handles)', () => 
     const got = controls.get('1-2');
     expect(got).toBeDefined();
 
-    // At B (node2), straightest continuation C1 wins: triple (A,B,C1),
-    // generateBezierControlPoints((0,0),(10,0),(20,0), 0.3) -> c1 = (7,0), c2 = (13,0).
-    // At A (node1) there is no other edge -> midpoint (5,0).
+    // At node "2", straightest continuation "3" wins: triple ("1","2","3").
+    // At node "1" there is no other edge -> midpoint (5,0).
+    const atNode2 = expectedHandle({ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 20, y: 0 });
     const expected: CanonicalEdgeControls = {
       n1c1: { x: 5, y: 0 },
       n1c2: { x: 5, y: 0 },
-      n2c1: { x: 7, y: 0 },
-      n2c2: { x: 13, y: 0 },
+      n2c1: atNode2.arrive,
+      n2c2: atNode2.leave,
     };
     expect(got!.n1c1).toEqual(expected.n1c1);
     expect(got!.n1c2).toEqual(expected.n1c2);
@@ -149,8 +158,9 @@ describe('generate-edge-control-points (edge-centric canonical handles)', () => 
     const controls = buildCanonicalEdgeControls(edgeMap);
     const got = controls.get('1-2');
     expect(got).toBeDefined();
-    // n2c1 at "2" from triple ("1","2","3"): c1 = (7,0).
-    expect(got!.n2c1).toEqual({ x: 7, y: 0 });
-    expect(got!.n2c2).toEqual({ x: 13, y: 0 });
+    // n2c1/n2c2 at "2" from triple ("1","2","3"), straight chain.
+    const atNode2 = expectedHandle({ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 20, y: 0 });
+    expect(got!.n2c1).toEqual(atNode2.arrive);
+    expect(got!.n2c2).toEqual(atNode2.leave);
   });
 });
